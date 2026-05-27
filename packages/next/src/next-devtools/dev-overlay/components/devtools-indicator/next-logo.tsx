@@ -18,6 +18,52 @@ import { StatusIndicator, Status, getCurrentStatus } from './status-indicator'
 
 const SHORT_DURATION_MS = 150
 
+function Plural({ count, animate }: { count: number; animate: boolean }) {
+  if (count <= 1) return null
+  return (
+    <span aria-hidden data-issues-count-plural data-animate={animate}>
+      s
+    </span>
+  )
+}
+
+function PillLabel({
+  normalCount,
+  instantCount,
+  newErrorDetected,
+}: {
+  normalCount: number
+  instantCount: number
+  newErrorDetected: boolean
+}) {
+  const hasNormal = normalCount > 0
+  const hasInstant = instantCount > 0
+  return (
+    <>
+      {hasNormal && (
+        <>
+          Issue
+          <Plural
+            count={normalCount}
+            animate={newErrorDetected && normalCount === 2}
+          />
+        </>
+      )}
+      {hasNormal && hasInstant && ' · '}
+      {hasInstant && (
+        <>
+          {hasNormal && <>{instantCount} </>}
+          Insight
+          <Plural
+            count={instantCount}
+            animate={newErrorDetected && instantCount === 2}
+          />
+        </>
+      )}
+    </>
+  )
+}
+
 // Smooth out rapid status transitions driven by bursty HMR events (e.g.
 // Compiling→None→Compiling when consecutive compile episodes are <300ms apart,
 // or Compiling→Rendering→Compiling oscillation). The debounce bridges burst
@@ -29,12 +75,16 @@ export function NextLogo({
   ...buttonProps
 }: { onTriggerClick: () => void } & React.ComponentProps<'button'>) {
   const { state, dispatch } = useDevOverlayContext()
-  const { totalErrorCount } = useRenderErrorContext()
+  const { totalErrorCount, normalErrorCount, instantErrorCount } =
+    useRenderErrorContext()
   const SIZE = BASE_LOGO_SIZE / state.scale
   const { panel, triggerRef, setPanel } = usePanelRouterContext()
   const isMenuOpen = panel === 'panel-selector'
 
   const hasError = totalErrorCount > 0
+  // Only insights remain: use amber styling instead of red.
+  const insightsOnly =
+    hasError && normalErrorCount === 0 && instantErrorCount > 0
   const [isErrorExpanded, setIsErrorExpanded] = useState(hasError)
   const [previousHasError, setPreviousHasError] = useState(hasError)
   if (previousHasError !== hasError) {
@@ -194,6 +244,15 @@ export function NextLogo({
             }
 
             &[data-cache-bypassing='true']:not([data-error='true']) {
+              background: rgba(217, 119, 6, 0.95);
+              --color-inner-border: rgba(245, 158, 11, 0.9);
+
+              [data-issues-open] {
+                color: white;
+              }
+            }
+
+            &[data-insights-only='true']:not([data-error='true']) {
               background: rgba(217, 119, 6, 0.95);
               --color-inner-border: rgba(245, 158, 11, 0.9);
 
@@ -393,7 +452,8 @@ export function NextLogo({
       </style>
       <div
         data-next-badge
-        data-error={hasError}
+        data-error={hasError && !insightsOnly}
+        data-insights-only={insightsOnly}
         data-error-expanded={isExpanded}
         data-status={hasError || isCacheBypassing ? Status.None : currentStatus}
         data-cache-bypassing={isCacheBypassing}
@@ -455,23 +515,16 @@ export function NextLogo({
                       animate={newErrorDetected}
                       data-issues-count-animation
                     >
-                      {totalErrorCount}
+                      {normalErrorCount > 0
+                        ? normalErrorCount
+                        : instantErrorCount}
                     </AnimateCount>{' '}
                     <div>
-                      Issue
-                      {totalErrorCount > 1 && (
-                        <span
-                          aria-hidden
-                          data-issues-count-plural
-                          // This only needs to animate once the count changes from 1 -> 2,
-                          // otherwise it should stay static between re-renders.
-                          data-animate={
-                            newErrorDetected && totalErrorCount === 2
-                          }
-                        >
-                          s
-                        </span>
-                      )}
+                      <PillLabel
+                        normalCount={normalErrorCount}
+                        instantCount={instantErrorCount}
+                        newErrorDetected={newErrorDetected}
+                      />
                     </div>
                   </button>
                   {!state.buildError && (
