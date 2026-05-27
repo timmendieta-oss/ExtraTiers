@@ -10,6 +10,21 @@ import {
   getUrlFromAppDirectory,
 } from '../utils/url'
 
+const defaultPageExtensions = ['js', 'jsx', 'ts', 'tsx']
+
+function parsePageExtensions(options: (string | string[])[]): string[] {
+  // Options can be: 'pagesDir' or ['pagesDir', { pageExtensions: [...] }]
+  const secondOption = options[1]
+  if (secondOption && typeof secondOption === 'object' && !Array.isArray(secondOption)) {
+    const exts = secondOption.pageExtensions
+    if (Array.isArray(exts) && exts.length > 0) {
+      return exts
+    }
+  }
+  // Also check eslint settings
+  return defaultPageExtensions
+}
+
 const pagesDirWarning = execOnce((pagesDirs) => {
   console.warn(
     `Pages directory cannot be found at ${pagesDirs.join(' or ')}. ` +
@@ -72,6 +87,23 @@ export default defineRule({
     const ruleOptions: (string | string[])[] = context.options
     const [customPagesDirectory] = ruleOptions
 
+    // Check settings for pageExtensions
+    const nextSettings: { pageExtensions?: string[] } =
+      (context.settings.next || {}) as { pageExtensions?: string[] }
+
+    const pageExtensions =
+      nextSettings.pageExtensions && nextSettings.pageExtensions.length > 0
+        ? nextSettings.pageExtensions
+        : parsePageExtensions(ruleOptions)
+
+    // Build extension pattern string (not RegExp) so it serializes properly
+    // for the memoize cache key. Individual extensions are escaped to prevent
+    // regex special characters (e.g., dots in "custom.ext") from causing
+    // false-positive matches.
+    const extPattern = pageExtensions
+      .map((ext) => ext.replace(/^\./, ''))
+      .join('|')
+
     const rootDirs = getRootDirs(context)
 
     const pagesDirs = (
@@ -107,8 +139,8 @@ export default defineRule({
       return {}
     }
 
-    const pageUrls = cachedGetUrlFromPagesDirectories('/', foundPagesDirs)
-    const appDirUrls = cachedGetUrlFromAppDirectory('/', foundAppDirs)
+    const pageUrls = cachedGetUrlFromPagesDirectories('/', foundPagesDirs, extPattern)
+    const appDirUrls = cachedGetUrlFromAppDirectory('/', foundAppDirs, extPattern)
     const allUrlRegex = [...pageUrls, ...appDirUrls]
 
     return {
